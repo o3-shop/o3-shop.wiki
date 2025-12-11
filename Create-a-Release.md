@@ -1,4 +1,4 @@
-<html><head></head><body><h1>o3-shop Release Process Guide</h1>
+[<html><head></head><body><h1>o3-shop Release Process Guide</h1>
 <h2>Overview</h2>
 <p>This guide walks through creating a new release across the o3-shop organization repositories. Releases follow this dependency chain:</p>
 <ol>
@@ -249,4 +249,4 @@ Before creating any release:
 - Always use semantic versioning (MAJOR.MINOR.PATCH)
 - **Always use `v` prefix for all versions** in both Git tags and composer.json (e.g., `v1.3.4`)
 - Pre-releases should always be marked as such in GitHub
-- The release process must follow the order: shop-ce → shop-metapackage-ce → o3-shop
+- The release process must follow the order: shop-ce → shop-metapackage-ce → o3-shop](https://github.com/o3-shop/o3-shop/wiki/Create-a-Release)
