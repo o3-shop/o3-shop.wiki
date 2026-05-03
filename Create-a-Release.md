@@ -32,7 +32,44 @@ Alpha | v1.3.4-alpha1 | ✅ Checked
 <li>[ ] Code reviewed and merged</li>
 <li>[ ] Documentation updated (if needed)</li>
 <li>[ ] Migration scripts tested (if applicable)</li>
+<li>[ ] Currency exchange rates refreshed (see <strong>Pre-release Housekeeping</strong> below)</li>
 </ul>
+<hr>
+<h2>Pre-release Housekeeping</h2>
+<h3>Refresh Currency Exchange Rates</h3>
+<p>The seeded currencies live in <strong>two repositories</strong>. Both must be updated together so fresh installs and demo installs show the same numbers. Stale rates make the project look dormant — refresh them at least once per release cycle.</p>
+
+<h4>1. Get current rates</h4>
+<p>Use the ECB euro reference rates (authoritative, daily): <a href="https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html">ecb.europa.eu</a>. Note: the ECB does not publish on weekends; use the latest weekday rate. Record GBP, CHF, USD (EUR is base = 1.00).</p>
+
+<h4>2. Update <code>shop-ce</code></h4>
+<p>One canonical seed line plus a chain of dependent test fixture sites:</p>
+<ul>
+<li><code>source/Setup/Sql/initial_data.sql</code> — the <code>aCurrencies</code> row (OXID <code>3c4f033dfb8fd4fe692715dda19ecd28</code>). The value is a PHP <code>serialize</code>d array string of entries shaped <code>NAME@ RATE@ DEC@ THOUSAND@ SYMBOL@ DECIMALS</code>. <strong>Critical:</strong> if a new rate string is a different byte length than the old one, you must also update the <code>s:NN</code> length prefix that immediately precedes that entry — <code>unserialize</code> silently fails on mismatched lengths. Sticking to the <code>X.XXXX</code> format (4 decimals, 6 chars) keeps the prefixes intact and turns the change into a value-only diff.</li>
+<li><code>tests/Acceptance/Admin/FunctionalityInAdminTest.php</code> — Selenium asserts the literal seeded string in admin → Currencies. Update both assertions in <code>testCurrencyValues</code>.</li>
+<li><code>tests/Unit/Core/ConfigTest.php</code>, <code>tests/Integration/Encoding/UtfTest.php</code> — Currency-object fixtures used by <code>getCurrencyArray()</code> assertions; must match the seed exactly.</li>
+<li>Several model tests hardcode <strong>display values derived from the rates</strong> (e.g. <code>100 * old CHF rate = 143.26</code>; <code>10 + old CHF rate * 10 = "10 +14,33 CHF"</code>; clamp thresholds in <code>PaymentTest</code>; CHF basket sums in <code>DeliverysetListTest</code>). They cascade. Don't try to find them by hand — see step 4.</li>
+</ul>
+
+<h4>3. Update <code>shop-demodata-ce</code></h4>
+<p><code>src/demodata.sql</code> — the <strong>same</strong> <code>aCurrencies</code> row with the <strong>same OXID</strong> and <strong>same value</strong> as in <code>initial_data.sql</code>. The demo install seed must mirror the fresh-install seed; otherwise the two install paths diverge.</p>
+
+<h4>4. Surface every dependent test in one pass</h4>
+<p>The default <code>tests/phpunit.xml</code> stops at the first failure. For seed-data refreshes that's painful — every fix uncovers the next failure and you pay a full setup cost per iteration. Use the <code>--all-failures</code> flag introduced for this workflow:</p>
+<pre><code>./docker.sh test --all-failures
+</code></pre>
+<p>This generates a temp PHPUnit config with <code>stopOnError</code> / <code>stopOnFailure</code> flipped off, runs the entire suite, and reports every dependent assertion in one shot. Fix them as a batch, re-run, repeat until green.</p>
+
+<h4>5. Verify</h4>
+<ol>
+<li><code>./docker.sh cs-fixer</code></li>
+<li><code>./docker.sh test --all-failures</code> — must be all green before tagging.</li>
+<li><code>./docker.sh rebuild</code> then admin → Master Settings → Core Settings → Settings tab → "Currencies" — confirm the textarea shows the new rates. Switch to a non-EUR currency on the storefront and confirm prices recompute.</li>
+</ol>
+
+<h4>6. Open two PRs</h4>
+<p>One per repo (<code>shop-ce</code> and <code>shop-demodata-ce</code>), targeting each repo's release branch. They are independent — either can land first without breaking the other.</p>
+
 <hr>
 <h2>Step 1: Update and Release shop-ce</h2>
 <h3>1.1 Update Version Number</h3>
