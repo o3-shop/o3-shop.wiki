@@ -89,6 +89,19 @@ Alpha | v1.3.4-alpha1 | ✅ Checked
 <li><strong>For pre-releases only:</strong> Check the box <strong>Set as a pre-release</strong></li>
 <li>Click <strong>Publish release</strong></li>
 </ol>
+<h3>1.3 Merge the Release Back to <code>main</code></h3>
+<p>After publishing the release, fold the released code back into <code>main</code> so the default branch tracks the latest release. Always do this via a pull request — never push or merge directly.</p>
+<ol>
+<li>On <a href="https://github.com/o3-shop/shop-ce">o3-shop/shop-ce</a>, open a new pull request:
+<ul>
+<li><strong>base:</strong> <code>main</code></li>
+<li><strong>compare:</strong> the release branch you just tagged (e.g., <code>b-1.6.0</code>)</li>
+</ul>
+</li>
+<li>Title it after the release, e.g. <code>Merge v1.3.4 release into main</code></li>
+<li>Review the diff to confirm only the intended release changes are included</li>
+<li>Merge the PR. Prefer a <strong>merge commit</strong> (not squash) so the release tag stays reachable from <code>main</code>'s history.</li>
+</ol>
 <hr>
 <h2>Step 2: Update and Release shop-metapackage-ce</h2>
 <h3>2.1 Update Composer Dependencies</h3>
