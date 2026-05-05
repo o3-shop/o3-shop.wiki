@@ -125,6 +125,7 @@ After publishing the release, fold the released code back into `main` so the def
 ### 2.1 Update Composer Dependencies
 
 1. Navigate to [o3-shop/shop-metapackage-ce](https://github.com/o3-shop/shop-metapackage-ce)
+2. Pick the correct branch
 2. Edit `composer.json`
 3. In the `require` section, update the `o3-shop/shop-ce` version:
    ```json
@@ -137,7 +138,7 @@ After publishing the release, fold the released code back into `main` so the def
 
 ### 2.2 Create GitHub Release
 
-1. Go to the **Releases** section
+1. Go to the [**Releases** section](https://github.com/o3-shop/shop-metapackage-ce/releases)
 2. Click **Draft a new release**
 3. **Choose to create a tag:** Use the same version as shop-ce (e.g., `v1.3.4`)
 4. Click **Generate release notes**
@@ -177,7 +178,7 @@ This ensures Composer resolves the pre-release version correctly.
 
 ### 3.3 Create GitHub Release
 
-1. Go to the **Releases** section
+1. Go to the [**Releases** section](https://github.com/o3-shop/o3-shop/releases)
 2. Click **Draft a new release**
 3. **Choose to create a tag:** Use the same version (e.g., `v1.3.4`)
 4. **Target:** Ensure correct branch/latest branch is selected
