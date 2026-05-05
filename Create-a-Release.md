@@ -80,7 +80,7 @@ Alpha | v1.3.4-alpha1 | ✅ Checked
 </ol>
 <h3>1.2 Create GitHub Release</h3>
 <ol>
-<li>Go to the <strong>Releases</strong> section in the repo</li>
+<li>Go to the <a href="https://github.com/o3-shop/shop-ce/releases">Releases</a> section in the repo</li>
 <li>Click <strong>Draft a new release</strong></li>
 <li><strong>Choose to create a new tag:</strong> Enter the version with <code>v</code> prefix (e.g., <code>v1.3.4</code>)</li>
 <li><strong>Target:</strong> Ensure correct branch/latest branch is selected</li>
