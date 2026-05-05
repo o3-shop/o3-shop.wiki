@@ -74,7 +74,7 @@ Alpha | v1.3.4-alpha1 | ✅ Checked
 <h2>Step 1: Update and Release shop-ce</h2>
 <h3>1.1 Update Version Number</h3>
 <ol>
-<li>Edit <code>https://github.com/o3-shop/shop-ce/source/Core/ShopVersion.php</code></li>
+<li>Update <a href="https://github.com/o3-shop/shop-ce/source/Core/ShopVersion.php">Shop version</a></li>
 <li>Update the <code>getVersion()</code> function to return your new version (e.g., <code>1.3.4</code>)</li>
 <li>Commit and push the change. Click on commit directly to branch xy</li>
 </ol>
