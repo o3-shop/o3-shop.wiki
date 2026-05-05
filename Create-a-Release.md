@@ -127,7 +127,7 @@ After publishing the release, fold the released code back into `main` so the def
 1. Navigate to [o3-shop/shop-metapackage-ce](https://github.com/o3-shop/shop-metapackage-ce)
 2. Pick the correct branch
 2. Edit `composer.json`
-3. In the `require` section, update the `o3-shop/shop-ce` version:
+3. In the `require` section, update the `o3-shop/shop-ce` version and **update all other versions of repos which have been changed**:
    ```json
    "require": {
        "o3-shop/shop-ce": "v1.3.4"
