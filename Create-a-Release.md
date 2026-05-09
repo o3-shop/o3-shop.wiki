@@ -1,203 +1,344 @@
-# o3-shop Release Process Guide
+# Create a Release
 
-## Overview
+A complete o3-shop release is cut by one command — `bin/release` —
+followed by clicking **Publish** on the resulting GitHub draft
+releases. This page documents that workflow plus the manual fallback
+for the case where `bin/release` is unavailable.
 
-This guide walks through creating a new release across the o3-shop organization repositories. Releases follow this dependency chain:
-
-1. **shop-ce** (core shop code)
-2. **shop-metapackage-ce** (composer metapackage)
-3. **o3-shop** (main repository)
+> Historical note: prior to v1.6.1 the release process walked
+> shop-ce → shop-metapackage-ce → o3-shop manually. The metapackage
+> has been folded into `o3-shop/composer.json` and the metapackage
+> repo is archived. The former metapackage tier is gone.
 
 ---
 
-## Version Numbering Guide
+## TL;DR
+
+```
+bin/release --from <prev-tag> --to <new-tag> --dry-run   # review the plan
+bin/release --from <prev-tag> --to <new-tag>             # cut the release
+```
+
+Then publish the resulting GitHub draft releases (one click per repo)
+and, for final shop releases, review/merge the auto-opened
+`Merge v<x>.<y>.<z> release into main` PRs.
+
+---
+
+## Prerequisites
+
+- Local clone of [`o3-shop/shop-ce`](https://github.com/o3-shop/shop-ce)
+- [`gh` CLI](https://cli.github.com/) authenticated (`gh auth status`)
+- `git` push permissions to the o3-shop org
+- Currency exchange rates refreshed (see **Pre-release housekeeping**
+  below) — `bin/release` does not automate this
+
+---
+
+## Versioning and tags
 
 | Version Type      | Example       | Pre-release Checkbox |
 | ----------------- | ------------- | -------------------- |
 | Stable            | v1.3.4        | ❌ Unchecked         |
-| Release Candidate | v1.3.4-rc1    | ✅ Checked           |
+| Release Candidate | v1.3.4-RC1    | ✅ Checked           |
 | Beta              | v1.3.4-beta1  | ✅ Checked           |
 | Alpha             | v1.3.4-alpha1 | ✅ Checked           |
 
----
-
-## Notes
-
-- Always use semantic versioning (MAJOR.MINOR.PATCH)
-- **Always use `v` prefix for all versions** in both Git tags and composer.json (e.g., `v1.3.4`)
-- Pre-releases should always be marked as such in GitHub
-- The release process must follow the order: shop-ce → shop-metapackage-ce → o3-shop
+- Always use semantic versioning (MAJOR.MINOR.PATCH).
+- Always use a `v` prefix in both Git tags and `composer.json` (e.g.
+  `v1.3.4`).
+- The GitHub pre-release flag must match the tag suffix when the draft
+  is published.
 
 ---
 
-## Pre-release Checklist
+## The release graph
 
-Before creating any release:
+`bin/release` walks the dependency tree derived from
+`o3-shop/composer.json` and produces a coordinated cut across every
+repo in that tree. The graph has three tiers:
 
-- [ ] All tests passing
-- [ ] Code reviewed and merged
-- [ ] Documentation updated (if needed)
-- [ ] Migration scripts tested (if applicable)
-- [ ] Currency exchange rates refreshed (see **Pre-release Housekeeping** below)
+- **Tier 0 — leaf packages.** `shop-facts`,
+  `shop-composer-plugin`, `shop-unified-namespace-generator`,
+  `o3-Theme`, `wave-theme`, `shop-demodata-ce`, `gdpr-optin-module`,
+  `usercentrics`, `tinymce-editor`, `shop-ide-helper`,
+  `developer-tools`, `codeception-modules`,
+  `codeception-page-objects`, `MinkSeleniumDriver`.
+- **Tier 1 — `shop-ce` and `testing-library`.** Each pins various
+  tier-0 deps in its own `composer.json`.
+- **Tier 2 — `o3-shop`.** Pins `shop-ce` and tier 0 directly via
+  `require`; pins `testing-library` and `shop-ide-helper` via
+  `require-dev`.
+
+Tiers are derived from the topological sort at runtime; there is no
+manifest file. Adding a new release-eligible repo means adding it to a
+`require` / `require-dev` list. Nothing else.
+
+For each repo in the walk, the CLI picks a version using:
+
+1. **Reuse `from_pin[repo]`** when the repo has no commits or new
+   tags newer than what shipped in `--from`. No new tag for that repo.
+2. **Use `latest_tag`** on the release branch when changes exist and
+   the latest tag is compatible with the shop's stability target.
+   (Final shop releases reject pre-release dep tags; RC shop releases
+   accept either.)
+3. **Cut a new tag** when changes exist beyond the latest tag, or no
+   usable tag is present yet. See **Bump levels** below.
 
 ---
 
-## Pre-release Housekeeping
+## Bump levels for new tags
 
-### Refresh Currency Exchange Rates
+When the CLI cuts a new tag, the bump level is resolved with this
+precedence (first match wins):
 
-The seeded currencies live in **two repositories**. Both must be updated together so fresh installs and demo installs show the same numbers. Stale rates make the project look dormant — refresh them at least once per release cycle.
+1. **`--bump <repo>=<level>` flag** at invocation. Ad-hoc; this run
+   only. Leaves any committed `.next-bump` file alone.
+2. **`.next-bump` file** at the repo root on the release branch.
+   One line, vocabulary `patch` / `minor` / `major` / `v<exact-version>`.
+   Consumed by the release — the CLI deletes the file in the same
+   commit it cuts the tag from, so the next release defaults back to
+   patch unless a fresh marker is committed.
+3. **Default: `patch`.** Never accidentally signals an API break.
+
+`shop-ce` and `o3-shop` always tag with `--to` verbatim — both *are*
+the shop release. Every other repo bumps its own version line.
+
+The `.next-bump` file never reaches a consumer. Every
+release-eligible `composer.json` carries
+`"archive": { "exclude": [".next-bump"] }`, so even dev-branch
+installs (`composer require <pkg>:dev-b-1.6`) skip it.
+
+**Examples:**
+
+- `testing-library v1.2.5` → `v1.2.6` (default patch).
+- `gdpr-optin-module v1.0.1` with `.next-bump: minor` committed →
+  `v1.1.0` (file wins; file deleted in the release commit).
+- `shop-facts v1.0.4` with `--bump shop-facts=v2.0.0` →
+  `v2.0.0` (flag wins; committed `.next-bump`, if any, untouched).
+
+---
+
+## Pre-release housekeeping
+
+### Refresh currency exchange rates
+
+The seeded currencies live in **two repositories** (`shop-ce` and
+`shop-demodata-ce`). Both must be updated together so fresh installs
+and demo installs show the same numbers. Stale rates make the project
+look dormant — refresh them at least once per release cycle.
+`bin/release` does **not** automate this.
 
 #### 1. Get current rates
 
-Use the ECB euro reference rates (authoritative, daily): [ecb.europa.eu](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html). Note: the ECB does not publish on weekends; use the latest weekday rate. Record GBP, CHF, USD (EUR is base = 1.00).
+Use the ECB euro reference rates (authoritative, daily):
+[ecb.europa.eu](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+The ECB does not publish on weekends; use the latest weekday rate.
+Record GBP, CHF, USD (EUR is base = 1.00).
 
 #### 2. Update `shop-ce`
 
-One canonical seed line plus a chain of dependent test fixture sites:
+One canonical seed line plus a chain of dependent test fixtures:
 
-- `source/Setup/Sql/initial_data.sql` — the `aCurrencies` row (OXID `3c4f033dfb8fd4fe692715dda19ecd28`). The value is a PHP `serialize`d array string of entries shaped `NAME@ RATE@ DEC@ THOUSAND@ SYMBOL@ DECIMALS`. **Critical:** if a new rate string is a different byte length than the old one, you must also update the `s:NN` length prefix that immediately precedes that entry — `unserialize` silently fails on mismatched lengths. Sticking to the `X.XXXX` format (4 decimals, 6 chars) keeps the prefixes intact and turns the change into a value-only diff.
-- `tests/Acceptance/Admin/FunctionalityInAdminTest.php` — Selenium asserts the literal seeded string in admin → Currencies. Update both assertions in `testCurrencyValues`.
-- `tests/Unit/Core/ConfigTest.php`, `tests/Integration/Encoding/UtfTest.php` — Currency-object fixtures used by `getCurrencyArray()` assertions; must match the seed exactly.
-- Several model tests hardcode **display values derived from the rates** (e.g. `100 * old CHF rate = 143.26`; `10 + old CHF rate * 10 = "10 +14,33 CHF"`; clamp thresholds in `PaymentTest`; CHF basket sums in `DeliverysetListTest`). They cascade. Don't try to find them by hand — see step 4.
+- `source/Setup/Sql/initial_data.sql` — the `aCurrencies` row (OXID
+  `3c4f033dfb8fd4fe692715dda19ecd28`). The value is a PHP `serialize`d
+  array string of entries shaped `NAME@ RATE@ DEC@ THOUSAND@ SYMBOL@ DECIMALS`.
+  **Critical:** if a new rate string is a different byte length than
+  the old one, you must also update the `s:NN` length prefix that
+  immediately precedes that entry — `unserialize` silently fails on
+  mismatched lengths. Sticking to the `X.XXXX` format (4 decimals,
+  6 chars) keeps the prefixes intact and turns the change into a
+  value-only diff.
+- `tests/Acceptance/Admin/FunctionalityInAdminTest.php` — Selenium
+  asserts the literal seeded string in admin → Currencies. Update
+  both assertions in `testCurrencyValues`.
+- `tests/Unit/Core/ConfigTest.php`,
+  `tests/Integration/Encoding/UtfTest.php` — Currency-object fixtures
+  used by `getCurrencyArray()` assertions; must match the seed exactly.
+- Several model tests hardcode **display values derived from the
+  rates** (e.g. `100 * old CHF rate = 143.26`;
+  `10 + old CHF rate * 10 = "10 +14,33 CHF"`; clamp thresholds in
+  `PaymentTest`; CHF basket sums in `DeliverysetListTest`). They
+  cascade. Don't try to find them by hand — see step 4.
 
 #### 3. Update `shop-demodata-ce`
 
-`src/demodata.sql` — the **same** `aCurrencies` row with the **same OXID** and **same value** as in `initial_data.sql`. The demo install seed must mirror the fresh-install seed; otherwise the two install paths diverge.
+`src/demodata.sql` — the **same** `aCurrencies` row with the **same
+OXID** and **same value** as in `initial_data.sql`. The demo install
+seed must mirror the fresh-install seed; otherwise the two install
+paths diverge.
 
 #### 4. Surface every dependent test in one pass
 
-The default `tests/phpunit.xml` stops at the first failure. For seed-data refreshes that's painful — every fix uncovers the next failure and you pay a full setup cost per iteration. Use the `--all-failures` flag introduced for this workflow:
+The default `tests/phpunit.xml` stops at the first failure. For seed
+refreshes that's painful — every fix uncovers the next failure and you
+pay a full setup cost per iteration. Use the `--all-failures` flag:
 
 ```
 ./docker.sh test --all-failures
 ```
 
-This generates a temp PHPUnit config with `stopOnError` / `stopOnFailure` flipped off, runs the entire suite, and reports every dependent assertion in one shot. Fix them as a batch, re-run, repeat until green.
+This generates a temp PHPUnit config with `stopOnError` /
+`stopOnFailure` flipped off, runs the entire suite, and reports every
+dependent assertion in one shot. Fix them as a batch, re-run, repeat
+until green.
 
 #### 5. Verify
 
 1. `./docker.sh cs-fixer`
-2. `./docker.sh test --all-failures` — must be all green before tagging.
-3. `./docker.sh rebuild` then admin → Master Settings → Core Settings → Settings tab → "Currencies" — confirm the textarea shows the new rates. Switch to a non-EUR currency on the storefront and confirm prices recompute.
+2. `./docker.sh test --all-failures` — must be all green.
+3. `./docker.sh rebuild` then admin → Master Settings → Core Settings
+   → Settings tab → Currencies — confirm the textarea shows the new
+   rates. Switch to a non-EUR currency on the storefront and confirm
+   prices recompute.
 
 #### 6. Open two PRs
 
-One per repo (`shop-ce` and `shop-demodata-ce`), targeting each repo's release branch. They are independent — either can land first without breaking the other.
+One per repo (`shop-ce`, `shop-demodata-ce`), targeting each repo's
+release branch. They are independent — either can land first without
+breaking the other. Once both are merged, you can run `bin/release`.
 
 ---
 
-## Step 1: Update and Release shop-ce
+## Standard release workflow
 
-### 1.1 Update Version Number
+### 1. Dry-run
 
-1. Update [Shop version (don't forget to switch to correct branch)](https://github.com/o3-shop/shop-ce/blob/b-1.6.0/source/Core/ShopVersion.php)
-2. Update the `getVersion()` function to return your new version (e.g., `1.3.4`)
-3. Commit and push the change. Click on commit directly to branch xy
-
-### 1.2 Create GitHub Release
-
-1. Go to the [Releases](https://github.com/o3-shop/shop-ce/releases) section in the repo
-2. Click **Draft a new release**
-3. **Choose to create a new tag:** Enter the version with `v` prefix (e.g., `v1.3.4`)
-4. **Target:** Ensure correct branch/latest branch is selected
-5. Click **Generate release notes** to auto-populate changelog
-6. **For pre-releases only:** Check the box **Set as a pre-release**
-7. Click **Publish release**
-
-### 1.3 Merge the Release Back to `main`
-
-Only for final releases, **NO** pre-releases.
-
-After publishing the release, fold the released code back into `main` so the default branch tracks the latest release. Always do this via a pull request — never push or merge directly.
-
-1. On [o3-shop/shop-ce](https://github.com/o3-shop/shop-ce), open a new pull request:
-   - **base:** `main`
-   - **compare:** the release branch you just tagged (e.g., `b-1.6.0`)
-2. Title it after the release, e.g. `Merge v1.3.4 release into main`
-3. Review the diff to confirm only the intended release changes are included
-4. Merge the PR. Prefer a **merge commit** (not squash) so the release tag stays reachable from `main`'s history.
-
----
-
-## Step 2: Update and Release shop-metapackage-ce
-
-### 2.1 Update Composer Dependencies
-
-1. Navigate to [o3-shop/shop-metapackage-ce](https://github.com/o3-shop/shop-metapackage-ce)
-2. Pick the correct branch
-2. Edit `composer.json`
-3. In the `require` section, update the `o3-shop/shop-ce` version and **update all other versions of repos which have been changed**:
-   ```json
-   "require": {
-       "o3-shop/shop-ce": "v1.3.4"
-   }
-   ```
-   **Note:** Always use `v` prefix for all versions
-4. Commit and push the change
-
-### 2.2 Create GitHub Release
-
-1. Go to the [**Releases** section](https://github.com/o3-shop/shop-metapackage-ce/releases)
-2. Click **Draft a new release**
-3. **Choose to create a tag:** Use the same version as shop-ce (e.g., `v1.3.4`)
-4. Click **Generate release notes**
-5. **For pre-releases only:** Check **Set as a pre-release**
-6. Click **Publish release**
-
----
-
-## Step 3: Update and Release o3-shop (Main Repo)
-
-### 3.1 Update Composer Dependencies
-
-1. Navigate to [o3-shop/o3-shop](https://github.com/o3-shop/o3-shop)
-2. **Switch to the `latest` branch**
-3. Edit `composer.json`
-4. In the `require` section, update the `o3-shop/shop-metapackage-ce` version:
-   ```json
-   "require": {
-       "o3-shop/shop-metapackage-ce": "v1.3.4"
-   }
-   ```
-
-### 3.2 Special Handling for Pre-releases
-
-**For RC or Beta versions only**, add an additional constraint:
-
-```json
-"require": {
-    "o3-shop/shop-metapackage-ce": "v1.3.4",
-    "o3-shop/shop-ce": "v1.3.4"
-}
+```
+bin/release --from v1.6.1 --to v1.6.2 --dry-run
 ```
 
-This ensures Composer resolves the pre-release version correctly.
+Prints the planned per-repo decision (chosen version, source —
+unchanged-since-from / latest-tag / cut-new-tag), planned
+constraint edits, and the aggregated cross-repo release-notes
+markdown that will be attached to the o3-shop draft.
 
-5. Commit and push the change
+Review the output. Iterate on `--bump` flags or `.next-bump` commits
+until the plan is what you want.
 
-### 3.3 Create GitHub Release
+### 2. Real run
 
-1. Go to the [**Releases** section](https://github.com/o3-shop/o3-shop/releases)
-2. Click **Draft a new release**
-3. **Choose to create a tag:** Use the same version (e.g., `v1.3.4`)
-4. **Target:** Ensure correct branch/latest branch is selected
-5. Click **Generate release notes**
-6. **For pre-releases only:** Check **Set as a pre-release**
-7. Click **Publish release**
+Drop `--dry-run`:
+
+```
+bin/release --from v1.6.1 --to v1.6.2
+```
+
+The CLI runs per-repo pre-flight gates (clean tree, on the expected
+release branch, `composer install` resolves, tests green, no unmerged
+previous merge-back PRs) **before any state-changing action**. On any
+pre-flight failure it aborts before touching anything and prints the
+combined diagnostic.
+
+For each repo where a new version is cut it then:
+
+- Commits the constraint bumps and any `.next-bump` deletion in a
+  single commit, pushed directly to the release branch (no PR).
+- Cuts the tag at that commit and pushes it.
+- Creates a **draft** GitHub release at that tag (auto-generated
+  per-repo notes; the o3-shop draft additionally carries the
+  aggregated cross-repo body).
+- For **final** shop releases only: auto-opens a
+  `Merge v<x>.<y>.<z> release into main` PR per repo.
+
+The CLI does not publish anything — that's the next step.
+
+### 3. Publish the drafts
+
+Open each repo's Releases page and click **Publish** on the draft.
+Confirm the **Set as a pre-release** checkbox matches the tag suffix
+(see the table at the top of this page).
+
+The aggregated cross-repo release notes are pre-attached to the
+**o3-shop** draft.
+
+### 4. Merge back to `main` (final releases only)
+
+`bin/release` auto-opened a `Merge v<x>.<y>.<z> release into main`
+PR per repo. Review, then merge each one. **Use a merge commit (not
+squash)** so the release tag stays reachable from `main`'s history.
+
+The next release will refuse to run until these merge-back PRs are
+merged — that's the safety belt that keeps `main` from drifting
+behind the release line.
+
+For RC / beta / alpha releases no merge-back PRs are opened. They
+land with the eventual final cut.
 
 ---
 
 ## Troubleshooting
 
-**Composer can't find the version:**
+**Pre-flight aborts the release.**
 
-- Ensure version in `composer.json` matches the Git tag exactly (including `v` prefix)
-- For pre-releases, verify the pre-release flag is set on GitHub
-- Wait a few minutes for Packagist to update, or manually trigger a sync
+The CLI prints every gate that failed. Fix and re-run:
 
-**Wrong branch released:**
+- *Dirty working tree* in some repo → commit or stash there.
+- *Wrong release branch* → check out the expected branch.
+- *Tests failing* in some repo → fix.
+- *Unmerged previous merge-back PR* → merge it, then re-run.
 
-- Delete the tag: `git tag -d v1.3.4 && git push origin :refs/tags/v1.3.4`
-- Delete the GitHub release
-- Recreate with correct branch
+**Composer can't find the version after publish.**
+
+- Ensure the version in `composer.json` matches the Git tag exactly
+  (including `v` prefix). `bin/release` does this automatically; the
+  most common cause of a mismatch is hand-editing the constraint
+  commit.
+- For pre-releases, verify GitHub's pre-release flag is set on the
+  release. Composer's `minimum-stability` rejects un-flagged
+  pre-release tags.
+- Wait a few minutes for Packagist to update, or trigger a manual
+  sync.
+
+**Wrong tag pushed.**
+
+- Delete the tag: `git push --delete origin <tag>`.
+- Delete the GitHub release (drafts are one click; published
+  releases require a manual click).
+- Fix the inputs and re-run `bin/release`.
+
+---
+
+## Manual fallback
+
+Use this only when `bin/release` is unavailable (network down,
+dependency broken, exploratory cut across an unusual tag pair). The
+steps mirror what the CLI does.
+
+> Reminder: there is no metapackage step. The former
+> `shop-metapackage-ce` `require` list now lives directly in
+> `o3-shop/composer.json`.
+
+### Per-repo prep — tier 0 then tier 1
+
+For every repo with changes since the last release, in topological
+order (leaves first; tier 0, then `shop-ce` and `testing-library`):
+
+1. Check out the correct release branch.
+2. Update any `o3-shop/*` constraints in `composer.json` to point at
+   the versions you intend to cut for the deps that already shipped
+   in this run.
+3. Delete `.next-bump` if it is being consumed by this release.
+4. Commit and push directly to the release branch.
+5. Cut a tag at that commit. Push it.
+6. Draft a GitHub release at the tag. Click **Generate release notes**
+   to auto-populate the body.
+
+### Update and tag `o3-shop` — tier 2
+
+1. Check out the o3-shop release branch.
+2. Edit `composer.json`: update every `o3-shop/*` constraint to point
+   at the just-cut tags.
+3. Commit and push.
+4. Tag with `--to` (the shop version, e.g. `v1.6.2`). Push the tag.
+5. Draft a GitHub release. Either let GitHub auto-generate the body or
+   paste an aggregated cross-repo changelog assembled from each
+   per-repo draft's auto-generated body.
+
+### Publish + merge back
+
+Same as the standard workflow:
+
+1. Click **Publish** on every draft. Confirm the pre-release flag.
+2. For final releases, open `Merge v<x>.<y>.<z> release into main`
+   PRs in every repo that changed and merge them with a merge commit.
