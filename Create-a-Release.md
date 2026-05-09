@@ -19,9 +19,13 @@ bin/release --from <prev-tag> --to <new-tag> --dry-run   # review the plan
 bin/release --from <prev-tag> --to <new-tag>             # cut the release
 ```
 
-Then publish the resulting GitHub draft releases (one click per repo)
-and, for final shop releases, review/merge the auto-opened
-`Merge v<x>.<y>.<z> release into main` PRs.
+Then publish the resulting GitHub draft releases (one click per repo),
+review/merge the auto-opened `Merge v<x>.<y>.<z> release into main`
+PRs (final releases only), and open a docs-update PR in
+[`o3-documentation`](https://github.com/o3-shop/o3-documentation) so
+[docs.o3-shop.com](https://docs.o3-shop.com)'s
+[What's Changed](https://docs.o3-shop.com/en/latest/WhatsChanged.html)
+page rolls forward.
 
 ---
 
@@ -264,6 +268,66 @@ behind the release line.
 
 For RC / beta / alpha releases no merge-back PRs are opened. They
 land with the eventual final cut.
+
+### 5. Update the documentation site
+
+The documentation site at
+[docs.o3-shop.com](https://docs.o3-shop.com) is rendered by Read the
+Docs from
+[`o3-shop/o3-documentation`](https://github.com/o3-shop/o3-documentation).
+The
+[**What's Changed**](https://docs.o3-shop.com/en/latest/WhatsChanged.html)
+page is auto-generated on every RTD build by
+[`tools/fetch_releases.py`](https://github.com/o3-shop/o3-documentation/blob/main/tools/fetch_releases.py)
+(wired via the `pre_build` job in
+[`.readthedocs.yaml`](https://github.com/o3-shop/o3-documentation/blob/main/.readthedocs.yaml)).
+The published GitHub releases you just cut will therefore reach RTD
+automatically — but two committed values frame the page and need a
+PR per release:
+
+- **`source/conf.py`** — `version = 'X.Y'` and `release = 'X.Y.Z'`.
+  The `release` value drives the page title (`Changes from <anchor>
+  to <release>`).
+- **`tools/repos.txt`** — the `anchor: shop-ce@v<previous-tag>` line
+  pins the start of the release window. Every release on or after
+  that anchor's publish day is collected; releases whose tag exactly
+  matches the anchor are excluded. RC suffixes are canonicalised, so
+  `v1.6.1-RC1` … `v1.6.1` group under one heading.
+
+#### Steps (final releases)
+
+1. Open a PR in `o3-documentation`:
+   - Bump `version` and `release` in `source/conf.py` to the new tag.
+   - Update the `anchor:` line in `tools/repos.txt` to the **previous**
+     release's tag (so the page narrows to just what shipped in this
+     cycle).
+   - For a new minor or major line, update version references in the
+     docs body — e.g. the Composer constraint
+     `composer create-project --no-dev o3-shop/o3-shop your_project_name ~1.6.0`
+     in `source/User/Installation/NewInstallation.md`. Patch releases
+     within an existing minor line don't need this.
+2. Merge. RTD rebuilds automatically; the
+   [**What's Changed**](https://docs.o3-shop.com/en/latest/WhatsChanged.html)
+   page refreshes within a few minutes — no manual action on RTD.
+
+#### Preview locally
+
+```sh
+GH_TOKEN=$(gh auth token) python3 tools/fetch_releases.py
+make html
+```
+
+`GH_TOKEN` is optional but recommended — it lifts the unauthenticated
+GitHub rate limit. If GitHub is unreachable the script leaves the
+committed copy of `source/WhatsChanged.md` untouched, so the build
+still succeeds.
+
+#### Pre-releases (RC / beta / alpha)
+
+Hold off on bumping `conf.py` and the anchor until the **final**
+release ships. The fetcher canonicalises RC tags to their final form,
+so the page reads correctly while the cycle is in flight without any
+RTD-side changes.
 
 ---
 
