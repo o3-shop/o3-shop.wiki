@@ -247,6 +247,17 @@ For each repo where a new version is cut it then:
 
 The CLI does not publish anything — that's the next step.
 
+> **Verify Packagist picked up every new tag** before testing the
+> install or publishing the drafts. Packagist's GitHub webhook is
+> per-package and not always reliable — one repo can lag while the
+> rest sync immediately. Spot-check each newly tagged package on
+> Packagist (e.g.
+> [packagist.org/packages/o3-shop/tinymce-editor](https://packagist.org/packages/o3-shop/tinymce-editor))
+> — the new tag must be listed under **Versions**. If it isn't, click
+> **Update** on that package's Packagist page to trigger a fresh sync.
+> See **"Packagist hasn't indexed a new tag"** under Troubleshooting
+> below.
+
 ### 3. Publish the drafts
 
 Open each repo's Releases page and click **Publish** on the draft.
@@ -351,8 +362,47 @@ The CLI prints every gate that failed. Fix and re-run:
 - For pre-releases, verify GitHub's pre-release flag is set on the
   release. Composer's `minimum-stability` rejects un-flagged
   pre-release tags.
-- Wait a few minutes for Packagist to update, or trigger a manual
-  sync.
+
+**Packagist hasn't indexed a new tag.**
+
+Symptom — `composer create-project` (or any install pulling the new
+release) fails with:
+
+```
+Your requirements could not be resolved to an installable set of packages.
+
+  Problem 1
+    - Root composer.json requires o3-shop/<repo> v<X.Y.Z>, found
+      o3-shop/<repo>[…, v<X.Y.Z-1>] but it does not match the constraint.
+```
+
+Even though `git ls-remote --tags https://github.com/o3-shop/<repo>`
+shows `v<X.Y.Z>` and the GitHub release exists (Draft or Published —
+Packagist tracks git pushes, not release state).
+
+Cause — Packagist's GitHub→Packagist webhook is per-package and not
+always reliable; one repo can lag for hours while the rest sync
+immediately.
+
+Fix — trigger a Packagist refresh for the lagging package:
+
+1. **Web UI** (~10 s): visit
+   `https://packagist.org/packages/o3-shop/<repo>` and click
+   **Update** (requires Packagist login with maintainer rights).
+2. **API**: with a Packagist API token configured,
+   ```sh
+   curl -XPOST 'https://packagist.org/api/update-package?username=USER&apiToken=TOKEN' \
+        -H 'Content-Type: application/json' \
+        -d '{"repository":{"url":"https://github.com/o3-shop/<repo>"}}'
+   ```
+
+Verify via `curl -s https://repo.packagist.org/p2/o3-shop/<repo>.json`
+— the new tag should appear under `packages."o3-shop/<repo>"`.
+
+If this happens repeatedly for the same repo, check
+**Settings → Webhooks** on that GitHub repo for the
+`https://packagist.org/api/github` entry and inspect the most recent
+delivery's HTTP response.
 
 **Wrong tag pushed.**
 
