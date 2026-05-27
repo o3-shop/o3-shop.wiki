@@ -5,19 +5,28 @@ followed by clicking **Publish** on the resulting GitHub draft
 releases. This page documents that workflow plus the manual fallback
 for the case where `bin/release` is unavailable.
 
-> Historical note: prior to v1.6.1 the release process walked
-> shop-ce → shop-metapackage-ce → o3-shop manually. The metapackage
-> has been folded into `o3-shop/composer.json` and the metapackage
-> repo is archived. The former metapackage tier is gone.
+> Architecture note: `o3-shop/shop-metapackage-ce` is the **compilation**
+> — it pins the full dependency set (shop-ce, themes, bundled modules,
+> framework packages) and carries the
+> `replace: oxid-esales/oxideshop-metapackage-ce` clause. `o3-shop/o3-shop`
+> is a **thin project** whose `require` lists only the metapackage. (A
+> short-lived v1.6.1-RC series folded the metapackage into
+> `o3-shop/composer.json`; that was reverted in
+> [o3-shop/o3-shop#169](https://github.com/o3-shop/o3-shop/issues/169) —
+> the metapackage is the single compilation and is **not** archived.)
 
 ---
 
 ## TL;DR
 
 ```
-bin/release --from <prev-tag> --to <new-tag> --dry-run   # review the plan
-bin/release --from <prev-tag> --to <new-tag>             # cut the release
+bin/release --from <prev-tag> --to <new-tag> --bump shop-metapackage-ce=<new-tag> --dry-run   # review the plan
+bin/release --from <prev-tag> --to <new-tag> --bump shop-metapackage-ce=<new-tag>             # cut the release
 ```
+
+`--bump shop-metapackage-ce=<new-tag>` keeps the compilation in lockstep
+with the shop version on every cut — see **Bump levels** below for why it
+is required.
 
 Then publish the resulting GitHub draft releases (one click per repo),
 review/merge the auto-opened `Merge v<x>.<y>.<z> release into main`
@@ -60,7 +69,7 @@ page rolls forward.
 
 `bin/release` walks the dependency tree derived from
 `o3-shop/composer.json` and produces a coordinated cut across every
-repo in that tree. The graph has three tiers:
+repo in that tree. The graph has four tiers:
 
 - **Tier 0 — leaf packages.** `shop-facts`,
   `shop-composer-plugin`, `shop-unified-namespace-generator`,
@@ -70,9 +79,12 @@ repo in that tree. The graph has three tiers:
   `codeception-page-objects`, `MinkSeleniumDriver`.
 - **Tier 1 — `shop-ce` and `testing-library`.** Each pins various
   tier-0 deps in its own `composer.json`.
-- **Tier 2 — `o3-shop`.** Pins `shop-ce` and tier 0 directly via
-  `require`; pins `testing-library` and `shop-ide-helper` via
-  `require-dev`.
+- **Tier 2 — `shop-metapackage-ce`.** The compilation: pins `shop-ce`,
+  the tier-0 components and the exact framework package set, and carries
+  the `replace: oxid-esales/oxideshop-metapackage-ce` clause.
+- **Tier 3 — `o3-shop`.** A thin project: `require` lists only
+  `shop-metapackage-ce`; `testing-library` and `shop-ide-helper` come in
+  via `require-dev`.
 
 Tiers are derived from the topological sort at runtime; there is no
 manifest file. Adding a new release-eligible repo means adding it to a
@@ -107,6 +119,20 @@ precedence (first match wins):
 
 `shop-ce` and `o3-shop` always tag with `--to` verbatim — both *are*
 the shop release. Every other repo bumps its own version line.
+
+> **`shop-metapackage-ce` — always pass `--bump shop-metapackage-ce=<new-tag>`.**
+> The metapackage is the compilation and should ship at the **same
+> version as the shop**, but the CLI treats it like any other dependency:
+> left to itself it default-patches its *own* line (e.g.
+> `v1.6.1-RC5` → `v1.6.2`), drifting off the shop version. `shop-ce`
+> changes almost every release, so the metapackage's pin on it changes
+> too and the CLI re-tags the metapackage automatically — but the
+> *version it picks* still needs this flag to stay aligned with the shop
+> release:
+>
+> ```
+> bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2
+> ```
 
 The `.next-bump` file never reaches a consumer. Every
 release-eligible `composer.json` carries
@@ -209,7 +235,7 @@ breaking the other. Once both are merged, you can run `bin/release`.
 ### 1. Dry-run
 
 ```
-bin/release --from v1.6.1 --to v1.6.2 --dry-run
+bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2 --dry-run
 ```
 
 Prints the planned per-repo decision (chosen version, source —
@@ -225,7 +251,7 @@ until the plan is what you want.
 Drop `--dry-run`:
 
 ```
-bin/release --from v1.6.1 --to v1.6.2
+bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2
 ```
 
 The CLI runs per-repo pre-flight gates (clean tree, on the expected
@@ -419,9 +445,9 @@ Use this only when `bin/release` is unavailable (network down,
 dependency broken, exploratory cut across an unusual tag pair). The
 steps mirror what the CLI does.
 
-> Reminder: there is no metapackage step. The former
-> `shop-metapackage-ce` `require` list now lives directly in
-> `o3-shop/composer.json`.
+> Reminder: `shop-metapackage-ce` **is** a step — it is the compilation.
+> Cut it after `shop-ce`/`testing-library` (tier 1) and before `o3-shop`
+> (the thin project, tier 3), tagged at the shop version.
 
 ### Per-repo prep — tier 0 then tier 1
 
@@ -438,11 +464,26 @@ order (leaves first; tier 0, then `shop-ce` and `testing-library`):
 6. Draft a GitHub release at the tag. Click **Generate release notes**
    to auto-populate the body.
 
-### Update and tag `o3-shop` — tier 2
+### Cut `shop-metapackage-ce` — tier 2
+
+The compilation. Tag it at the **shop version** (`--to`) so it stays in
+lockstep with `o3-shop`.
+
+1. Check out the `shop-metapackage-ce` release branch.
+2. Edit `composer.json`: point every `o3-shop/*` pin (shop-ce, themes,
+   bundled modules) at the just-cut tags. Leave the
+   `replace: oxid-esales/oxideshop-metapackage-ce` clause in place.
+3. Commit and push.
+4. Tag at the shop version (e.g. `v1.6.2`). Push the tag.
+5. Draft a GitHub release. Click **Generate release notes**.
+
+### Update and tag `o3-shop` — tier 3
 
 1. Check out the o3-shop release branch.
-2. Edit `composer.json`: update every `o3-shop/*` constraint to point
-   at the just-cut tags.
+2. Edit `composer.json`: point the single `o3-shop/shop-metapackage-ce`
+   constraint at the metapackage tag just cut. (o3-shop is a thin
+   project — it has no other `o3-shop/*` runtime pins; everything else
+   comes through the metapackage.)
 3. Commit and push.
 4. Tag with `--to` (the shop version, e.g. `v1.6.2`). Push the tag.
 5. Draft a GitHub release. Either let GitHub auto-generate the body or
