@@ -20,13 +20,13 @@ for the case where `bin/release` is unavailable.
 ## TL;DR
 
 ```
-bin/release --from <prev-tag> --to <new-tag> --bump shop-metapackage-ce=<new-tag> --dry-run   # review the plan
-bin/release --from <prev-tag> --to <new-tag> --bump shop-metapackage-ce=<new-tag>             # cut the release
+bin/release --from <prev-tag> --to <new-tag> --dry-run   # review the plan
+bin/release --from <prev-tag> --to <new-tag>             # cut the release
 ```
 
-`--bump shop-metapackage-ce=<new-tag>` keeps the compilation in lockstep
-with the shop version on every cut — see **Bump levels** below for why it
-is required.
+`shop-ce`, `shop-metapackage-ce`, and `o3-shop` are all tagged at the
+`--to` version automatically (in lockstep) — no per-repo flags needed for
+the compilation. See **Bump levels** below.
 
 Then publish the resulting GitHub draft releases (one click per repo),
 review/merge the auto-opened `Merge v<x>.<y>.<z> release into main`
@@ -117,22 +117,11 @@ precedence (first match wins):
    patch unless a fresh marker is committed.
 3. **Default: `patch`.** Never accidentally signals an API break.
 
-`shop-ce` and `o3-shop` always tag with `--to` verbatim — both *are*
-the shop release. Every other repo bumps its own version line.
-
-> **`shop-metapackage-ce` — always pass `--bump shop-metapackage-ce=<new-tag>`.**
-> The metapackage is the compilation and should ship at the **same
-> version as the shop**, but the CLI treats it like any other dependency:
-> left to itself it default-patches its *own* line (e.g.
-> `v1.6.1-RC5` → `v1.6.2`), drifting off the shop version. `shop-ce`
-> changes almost every release, so the metapackage's pin on it changes
-> too and the CLI re-tags the metapackage automatically — but the
-> *version it picks* still needs this flag to stay aligned with the shop
-> release:
->
-> ```
-> bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2
-> ```
+`shop-ce`, `shop-metapackage-ce`, and `o3-shop` always tag with `--to`
+verbatim — they *are* the shop release (the code, the compilation, and the
+project move in lockstep with the shop version). This is unconditional and
+beats any `--bump` / `.next-bump`. Every other repo bumps its own version
+line.
 
 The `.next-bump` file never reaches a consumer. Every
 release-eligible `composer.json` carries
@@ -235,7 +224,7 @@ breaking the other. Once both are merged, you can run `bin/release`.
 ### 1. Dry-run
 
 ```
-bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2 --dry-run
+bin/release --from v1.6.1 --to v1.6.2 --dry-run
 ```
 
 Prints the planned per-repo decision (chosen version, source —
@@ -251,7 +240,7 @@ until the plan is what you want.
 Drop `--dry-run`:
 
 ```
-bin/release --from v1.6.1 --to v1.6.2 --bump shop-metapackage-ce=v1.6.2
+bin/release --from v1.6.1 --to v1.6.2
 ```
 
 The CLI runs per-repo pre-flight gates (clean tree, on the expected
